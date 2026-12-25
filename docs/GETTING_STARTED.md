@@ -71,7 +71,9 @@ The keys in those links are made on the first start and kept between runs.
    off and on.
 3. Play with the keyboard, or connect a controller and press a button on it. The
    Controls panel changes any key and has a guided setup for controllers the
-   browser doesn't recognize.
+   browser doesn't recognize. On a phone or tablet a GameCube controller is drawn
+   over the game ([`engine/TOUCH.md`](engine/TOUCH.md)); that needs a server, since
+   this copy answers only on your own computer.
 
 | Keyboard | GameCube |
 |---|---|

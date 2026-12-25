@@ -36,8 +36,8 @@ Everything below is run by agents; the owner never runs commands.
 
    | File | What |
    |---|---|
-   | `index.html`, `style.css`, `controls.css` | the page (`engine/web/static/`) |
-   | `main.js`, `worker.js`, `protocol.js`, `input.js`, `gamepad.js`, `gamepad-profiles.js`, `pad-manager.js`, `controls.js`, `controls-keys.js`, `controls-rebind.js`, `controls-store.js`, `audio.js`, `audio-worklet.js`, `resampler.js`, `disc.js`, `disc-store.js`, `disc-download.js`, `module-cache.js`, `packs.js`, `packs-core.js` | the shell, compiled from `engine/web/src/*.ts` by `tsc` |
+   | `index.html`, `style.css`, `controls.css`, `touch.css` | the page (`engine/web/static/`) |
+   | `main.js`, `worker.js`, `protocol.js`, `input.js`, `gamepad.js`, `gamepad-profiles.js`, `pad-manager.js`, `controls.js`, `controls-keys.js`, `controls-rebind.js`, `controls-store.js`, `touch.js`, `touch-pad.js`, `audio.js`, `audio-worklet.js`, `resampler.js`, `disc.js`, `disc-store.js`, `disc-download.js`, `module-cache.js`, `packs.js`, `packs-core.js` | the shell, compiled from `engine/web/src/*.ts` by `tsc` |
    | `mvp-packs.js`, `mvp-packs.wasm` (0.6 MB) | the roster-pack checker for the page's panel (E6): `engine/mods` alone, loaded only when packs are picked |
    | `mvp-web.js`, `mvp-web.wasm` (0.6 MB) | the engine: translator, runtime, interpreter, renderer, mixer (`engine/web/wasm/`) |
    | `mvp-web-mt.js`, `mvp-web-mt.wasm` | the threaded engine (P2): the same sources for wasm threads, the renderer on its own thread (section 2); loaded where the page is cross-origin isolated |
@@ -128,6 +128,11 @@ Everything below is run by agents; the owner never runs commands.
    and menus on fake pads, has the engine report the inputs the guest consumed (`inputLog=1`),
    replays that log with no gamepad and requires the same guest line, and with `--net` runs two
    pages through E5's server with player 2 on a pad (`docs/engine/Q3_LOG.md` section 4).
+   **The on-screen controller** (phones): `node engine/web/tools/touch_check.mjs`
+   (`--browser chromium|chrome|msedge`, `--executable PATH` for a Chromium already on the
+   machine, `--shots`, `--only NAME`) emulates phones and tablets with real multi-touch,
+   under the deployment's Content-Security-Policy, and needs no game data
+   (`docs/engine/TOUCH.md` section 5).
    **The scale-change check** (Q7; run it when the renderer's EFB copies, caches or scale
    handling change): CLK2's `game_125` script (the exhibition, then CPU vs CPU) unpaced to
    field 8,250, first at a fixed scale (`--fast --fields 8250 --params scale=3 --tag ref`),
@@ -138,7 +143,7 @@ Everything below is run by agents; the owner never runs commands.
    fails above a mean difference of 3 (Q7_LOG.md section 5 has the numbers).
 6. **Unit tests** (data-free, in `ctest --preset emscripten`): `test_web_shell`
    runs `node --test` on `engine/web/tests/*.test.mjs` against the compiled
-   shell (the gamepad mapping and the Controls layers, the audio resampler, the
+   shell (the gamepad mapping and the Controls layers, the on-screen controller, the audio resampler, the
    disc's server contract, the one-time download's manifest check); `test_web_cache` tests the server image's block cache and the
    translation cache's blob. `mvp-web-cache-sim TRACE` (development) replays a
    `--trace-disc` trace through the block cache over a modelled network.
@@ -315,6 +320,19 @@ Everything below is run by agents; the owner never runs commands.
   product id, else its name), checked field by field when read; the E2c mapping
   (`mvp.gamepad.mapping.v1`) is read once for pads without their own. "Press A to
   play" starts the game from the deployment's Play button.
+- **The on-screen controller and the full-screen view** (phones and tablets;
+  `src/touch-pad.ts`, `src/touch.ts`, `static/touch.css`; all of it in
+  `docs/engine/TOUCH.md`). On a touch screen with no controller in use, a GameCube
+  pad is drawn over the game while it fills the screen: floating sticks, buttons
+  held until the finger lifts, an eight-way D-pad. It is one more input source in
+  the pad manager, on player 1's port (online: this page's player), so it reaches
+  the guest like the keyboard does. Where the browser has no fullscreen for pages
+  (an iPhone's Safari), or the on-screen controls are wanted, the Fullscreen button
+  gives the page's own full-screen view (`body.immersive`: the stage as a fixed 4:3
+  box over black) with a Menu tab back to the page; on a touch device the game
+  enters it at its first frame. The Controls panel has Auto / On / Off and how
+  solid the controls are drawn; `touch=1` or `touch=0` in the address forces them
+  (development).
 - **Sound** (`src/audio.ts`, `src/audio-worklet.ts`, `src/resampler.ts`, engine
   `wasm/web_audio.h`). The AX mixer of E3b observes the DSP's frames in the
   Worker exactly as natively (read-only: E3b-MIX1). Browsers start audio only
@@ -795,6 +813,9 @@ the digests before Q6. Two threaded pages in a netplay game agree with native
 - **Safari is not measured.** Playwright's WebKit on Windows has no WebGPU; the
   engine itself runs there (same guest line), and the page now says the browser
   has no WebGPU. A Mac is needed for Safari with WebGPU.
+- **Phones:** the on-screen controller and the full-screen view are tested in an
+  emulated phone (Chromium), not on a real iPhone or Android phone. Whether the
+  game starts and runs well in Safari on iOS 26 is open (`TOUCH.md` section 6).
 - **Firefox headless** gets no WebGPU adapter; headed works.
 - **Speed:** since E2d the intro movie runs at full speed (about 2.2x real time
   unpaced) and the main menu uses about a third of the frame budget in Chrome and

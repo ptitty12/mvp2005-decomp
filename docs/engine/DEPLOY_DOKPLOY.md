@@ -173,6 +173,22 @@ incognito window it cannot keep the game data; the page then says so and offers
 to play while reading the disc from the server, which pauses while the game
 loads.
 
+### On an iPhone or iPad
+
+The same link works in Safari on a phone (iOS 26 or newer), with nothing to
+install. Open the player link once, tap **Play**, and the game fills the screen
+with a GameCube controller drawn over it: sticks under the thumbs, A B X Y, Z, L,
+R, Start and the D-pad. **Menu**, the tab next to Start, brings this page back (the
+lobby, roster packs, Controls), and a tap on the game returns to it. The first tap turns
+the sound on. Hold the phone sideways for the biggest picture; upright, the
+picture is at the top and the controller under it. A controller that clips onto
+the phone works too and takes over when you press a button on it.
+
+The phone needs Wi-Fi and about 1.5 GB of free space for the one-time download.
+This was tested in an emulated phone only, not yet on a real iPhone: if the game
+does not start, the page shows an error, and that text is what to send back
+([`TOUCH.md`](TOUCH.md) section 6).
+
 ## 10. Your save states
 
 In your browser (the one that opened the admin link), the game page's **Save
