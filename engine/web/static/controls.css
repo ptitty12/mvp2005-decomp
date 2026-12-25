@@ -6,6 +6,7 @@
 .ctl-notice { background: rgba(222, 198, 84, 0.08); border-left: 4px solid var(--accent); padding: 0.5rem 0.7rem; margin: 0.5rem 0; }
 .ctl-row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0.3rem 0; }
 .ctl-row label { min-width: 7.5rem; }
+.ctl-row label.ctl-inline { min-width: 0; display: inline-flex; align-items: center; gap: 0.3rem; color: var(--muted); }
 .ctl select { max-width: 100%; }
 .ctl-port-state { color: var(--muted); }
 .ctl-devices { list-style: none; margin: 0.5rem 0; padding: 0; }

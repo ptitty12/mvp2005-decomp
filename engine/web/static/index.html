@@ -2,12 +2,14 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#070a14">
   <meta name="robots" content="noindex, nofollow">
   <title>MVP Baseball 2005</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="controls.css">
+  <link rel="stylesheet" href="touch.css">
   <script type="module" src="main.js"></script>
 </head>
 <body>
@@ -28,6 +30,8 @@
             <span id="overlay-copied" class="overlay-copied" hidden>Copied.</span>
           </div>
           <div id="mod-banner" class="mod-banner" role="status" hidden></div>
+          <!-- The full-screen view's way back to the page (touch.css); the on-screen controller is added by touch.ts. -->
+          <button type="button" id="immersive-exit" class="immersive-exit" title="Leave the full-screen view">Menu</button>
         </div>
       </div>
       <div class="toolbar">

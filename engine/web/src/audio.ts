@@ -39,8 +39,18 @@ export class AudioOut {
   // created inside the gesture).
   unlock(): void {
     if (this.ctx) {
-      if (this.ctx.state === 'suspended' && !document.hidden) void this.ctx.resume();
+      // Suspended by the browser, or (Safari) interrupted by a call or another app: a gesture brings it back.
+      const st = this.ctx.state as string;
+      if (st !== 'running' && st !== 'closed' && !document.hidden) void this.ctx.resume().catch(() => {});
       return;
+    }
+    // iPhones and iPads: as the playing app's sound, not the page's default kind, which the
+    // ring/silent switch mutes without a word (the Sound button would say "on" over silence).
+    try {
+      const session = (navigator as unknown as { audioSession?: { type: string } }).audioSession;
+      if (session) session.type = 'playback';
+    } catch {
+      // an older Safari: the switch decides
     }
     try {
       this.ctx = new AudioContext({ latencyHint: 'interactive' });
