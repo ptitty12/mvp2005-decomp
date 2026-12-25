@@ -1,13 +1,16 @@
 // The Controls panel (Q3): the controllers the browser sees and which of them
 // plays which port, a live test of what the game will get, teaching the game a
 // controller by pressing its buttons ("press the button for A"), the keyboard
-// keys, and the settings that belong to a controller (dead zone, the GameCube's
-// octagonal gate, the trigger click). Everything is stored per browser
+// keys, the settings that belong to a controller (dead zone, the GameCube's
+// octagonal gate, the trigger click), and the on-screen controls for touch
+// screens (touch.ts: when they show, how solid they are). Everything is stored per browser
 // (controls-store.ts). It reads and changes settings; it never talks to the
 // engine: the pad reaches the game only through HostInput and the frame poll.
 
 import { PAD, describeSource, snapshot, type GamepadMapping, type PadPart } from './gamepad.js';
-import { PORTS, withMapping, withoutMapping, withPort, type ControlsConfig, type PortAssign } from './controls-store.js';
+import {
+  PORTS, TOUCH_OPACITY_MIN, withMapping, withoutMapping, withPort, type ControlsConfig, type PortAssign, type TouchMode,
+} from './controls-store.js';
 import {
   KEY_ACTIONS, KEY_ACTION_LABELS, defaultKeyMap, keyLabel, keysToPad, rebindKey, type KeyAction,
 } from './controls-keys.js';
@@ -43,6 +46,7 @@ export interface ControlsExtras {
   chip?: HTMLElement | null;        // the toolbar's controller indicator
   details?: HTMLDetailsElement | null;  // the <details> the panel sits in (opened for a pad that needs setting up)
   summary?: HTMLElement | null;     // shows the state next to "Controls"
+  touchWanted?: () => boolean;      // the on-screen controls play this page's game (touch.ts)
 }
 
 export class ControlsPanel {
@@ -51,6 +55,9 @@ export class ControlsPanel {
   private readonly noticeText: HTMLElement;
   private readonly portRows: { row: HTMLElement; label: HTMLElement; select: HTMLSelectElement; state: HTMLElement }[] = [];
   private readonly kbSelect: HTMLSelectElement;
+  private readonly touchSelect: HTMLSelectElement;
+  private readonly touchOpacity: HTMLInputElement;
+  private readonly touchOpacityOut: HTMLOutputElement;
   private readonly deviceList: HTMLUListElement;
   private readonly targetSelect: HTMLSelectElement;
   private readonly prompt: HTMLElement;
@@ -123,6 +130,25 @@ export class ControlsPanel {
       this.touch();
     });
     players.append(el('div', { className: 'ctl-row', id: 'ctl-kbrow' }, kbLabel, this.kbSelect));
+    // The on-screen controls (touch.ts): when they show, and how solid they are drawn.
+    this.touchSelect = el('select', { id: 'ctl-touch' });
+    this.touchSelect.append(el('option', { value: 'auto', textContent: 'Auto: on a phone or tablet' }),
+                            el('option', { value: 'on', textContent: 'On' }), el('option', { value: 'off', textContent: 'Off' }));
+    this.touchSelect.addEventListener('change', () => {
+      const mode = this.touchSelect.value as TouchMode;
+      this.input.config = { ...this.input.config, touch: { ...this.input.config.touch, mode } };
+      this.touch();
+    });
+    this.touchOpacity = el('input', { id: 'ctl-touch-opacity', type: 'range', min: String(TOUCH_OPACITY_MIN), max: '1', step: '0.05' });
+    this.touchOpacity.setAttribute('aria-label', 'How solid the on-screen controls are drawn');
+    this.touchOpacityOut = el('output');
+    this.touchOpacity.addEventListener('input', () => {
+      const opacity = Math.min(1, Math.max(TOUCH_OPACITY_MIN, Number(this.touchOpacity.value)));
+      this.input.config = { ...this.input.config, touch: { ...this.input.config.touch, opacity } };
+    });
+    players.append(el('div', { className: 'ctl-row', id: 'ctl-touchrow' },
+                      el('label', { htmlFor: 'ctl-touch', textContent: 'On-screen controls' }), this.touchSelect,
+                      el('label', { className: 'ctl-inline' }, 'solid ', this.touchOpacity, ' ', this.touchOpacityOut)));
 
     // -- the list of controllers --
     this.deviceList = el('ul', { id: 'ctl-devices', className: 'ctl-devices' });
@@ -217,7 +243,14 @@ export class ControlsPanel {
   /** What the lobby shows: the controller that plays this page's game. */
   localController(): { connected: boolean; name?: string; ready: boolean; port: number } {
     const d = this.input.manager.localDevice();
-    return d ? { connected: true, name: d.name, ready: d.active, port: d.port } : { connected: false, ready: false, port: 0 };
+    if (d) return { connected: true, name: d.name, ready: d.active, port: d.port };
+    // A phone or a tablet: the on-screen controls play (they need no waking up).
+    if (this.touchOn()) return { connected: true, name: 'the touch screen', ready: true, port: 0 };
+    return { connected: false, ready: false, port: 0 };
+  }
+
+  private touchOn(): boolean {
+    return this.extras.touchWanted?.() ?? false;
   }
 
   snapshot(): Record<string, unknown> {
@@ -228,7 +261,7 @@ export class ControlsPanel {
         custom: d.custom, active: d.active, port: d.port,
       })),
       ports: this.input.config.ports, keyboardPort: this.input.config.keyboardPort, online: this.online,
-      target: this.target, busy: this.job?.type ?? null,
+      target: this.target, busy: this.job?.type ?? null, touch: this.input.config.touch, touchOn: this.touchOn(),
     };
   }
 
@@ -270,7 +303,8 @@ export class ControlsPanel {
     const open = this.extras.details ? this.extras.details.open : true;
     const m = this.input.manager;
     const sig = JSON.stringify([m.devices.map((d) => [d.handle, d.active, d.port, d.custom, d.profile.id]), this.input.rev,
-                                this.online, this.target, this.message, this.job?.type ?? null, this.layout ? 1 : 0]);
+                                this.online, this.target, this.message, this.job?.type ?? null, this.layout ? 1 : 0,
+                                this.touchOn()]);
     if (sig !== this.sig) {
       this.sig = sig;
       this.render();
@@ -310,7 +344,11 @@ export class ControlsPanel {
     const named = (d: Device) => `${d.name}${m.devices.filter((x) => x.key === d.key).length > 1 ? ` #${d.nth + 1}` : ''}`;
     let line: string;
     let chip: string;
-    if (!m.devices.length) {
+    if (!m.devices.length && this.touchOn()) {
+      line = 'The on-screen controls play' + (this.online ? ` your game (you are player ${this.online})` : ' player 1') +
+             ': they are over the game when it fills the screen. A controller works too: connect one and press a button on it.';
+      chip = 'Touch controls';
+    } else if (!m.devices.length) {
       line = 'No controller found. Connect one and press a button on it. The keyboard works too.';
       chip = 'No controller (keyboard)';
     } else if (this.online) {
@@ -375,6 +413,9 @@ export class ControlsPanel {
       ? [['0', 'your game'], ['-1', 'nothing']]
       : [...Array.from({ length: PORTS }, (_, p): [string, string] => [String(p), `Player ${p + 1}`]), ['-1', 'nobody']];
     this.optionList(this.kbSelect, kbOptions, String(cfg.keyboardPort));
+    this.touchSelect.value = cfg.touch.mode;
+    this.touchOpacity.value = String(cfg.touch.opacity);
+    this.touchOpacityOut.textContent = `${Math.round(cfg.touch.opacity * 100)}%`;
   }
 
   private renderDevices(): void {

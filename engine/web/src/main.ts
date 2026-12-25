@@ -45,6 +45,7 @@
 //   stats=1         the statistics overlay shown from the start (Q5; otherwise the Stats button or `)
 //   state=NAME      start from a save state: /states/NAME.mvpstate on this site (states.ts), with its gameplay
 //                   mods and roster packs; F2 saves a state, F4 goes back to the last one
+//   touch=1|0       the on-screen controller (touch.ts) on or off, whatever the device and the setting say
 // The page publishes its state as `window.mvp` for the browser check.
 
 import { AudioOut, type AudioState } from './audio.js';
@@ -54,6 +55,7 @@ import { ModsPanel } from './mods-panel.js';
 import { DownloadError, canStore, downloadDisc, progressText, storedDisc, type DiscOffer } from './disc-store.js';
 import { ControlsPanel } from './controls.js';
 import { HostInput } from './input.js';
+import { TouchControls } from './touch.js';
 import { Online, type OnlineState } from './netplay.js';
 import {
   StatsTracker, copyText, describeMachine, overlayNotes, overlayRows, parsePeerStats, type OverlayContext,
@@ -104,6 +106,8 @@ interface PageState {
   pad?: Pad;                   // port 0 (player 1, or the online player)
   pads?: Pad[];                // every port the page drives, as last sent (Q3)
   controls?: () => Record<string, unknown>;  // the Controls panel's state (Q3)
+  touch?: () => Record<string, unknown>;     // the on-screen controller's state (touch.ts)
+  immersive?: boolean;                       // the page's own full-screen view (touch.css)
   log: string[];
   audioProbe: () => { rms: number; peak: number } | null;
   net?: OnlineState;  // online play (E5, netplay.ts)
@@ -257,9 +261,16 @@ function log(text: string, error = false): void {
   while (logEl.childElementCount > 500) logEl.firstElementChild?.remove();
 }
 
-const NO_WEBGPU = 'This browser has no WebGPU, so the game cannot be drawn. Use a current Chrome or Edge ' +
-                  '(113 or newer), Firefox 141 or newer on Windows, or Safari 26 or newer, with hardware ' +
-                  'acceleration on.';
+// An iPhone or iPad (an iPad says it is a Mac, with a touch screen): every browser there is Safari underneath,
+// so the advice is the system's version, not another browser.
+const appleTouch = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+                   (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const NO_WEBGPU = appleTouch
+  ? 'This iPhone or iPad has no WebGPU, so the game cannot be drawn. It needs iOS or iPadOS 26 or newer: ' +
+    'update it in Settings, General, Software Update, then open this page again.'
+  : 'This browser has no WebGPU, so the game cannot be drawn. Use a current Chrome or Edge ' +
+    '(113 or newer), Firefox 141 or newer on Windows, or Safari 26 or newer, with hardware ' +
+    'acceleration on.';
 
 function showError(stage: string, message: string): void {
   state.error = { stage, message };
@@ -278,6 +289,7 @@ function showError(stage: string, message: string): void {
     : `The engine stopped (${stage}): ${message}`;
   errorEl.textContent = reason;
   errorEl.hidden = false;
+  setImmersive(false);  // the message is on the page, under the full-screen view
   progressEl.hidden = true;
   if (stage !== 'gfx') setStatus(stage === 'no-disc' ? '' : 'Stopped.');
 }
@@ -311,7 +323,8 @@ function showSound(s: AudioState): void {
 function updateHint(): void {
   const waiting = options.audio && (!state.audio || state.audio.state === 'waiting-for-gesture');
   hintEl.hidden = !(worker && waiting && !state.error);
-  hintEl.textContent = 'Click the game or press any key to turn on the sound.';
+  hintEl.textContent = touch.touchDevice() ? 'Tap the game to turn on the sound.'
+                                           : 'Click the game or press any key to turn on the sound.';
 }
 
 let worker: Worker | null = null;
@@ -324,9 +337,14 @@ const input = new HostInput(window, (pad: Pad, port: number) => {
   (state.pads ??= [])[port] = pad;
   send({ type: 'pad', port, pad });
 });
+// The on-screen controller for touch screens (touch.ts): over the game while it covers the screen.
+const touchParam = params.get('touch');
+const touch = new TouchControls(stage, input, { force: touchParam === '1' ? true : touchParam === '0' ? false : null });
+touch.onShown = (shown) => document.body.classList.toggle('touch-on', shown);
+state.touch = () => touch.snapshot();
 const controls = new ControlsPanel($<HTMLElement>('controls'), input, {
   chip: document.getElementById('pad-chip'), details: document.getElementById('controls-details') as HTMLDetailsElement | null,
-  summary: document.getElementById('controls-summary'),
+  summary: document.getElementById('controls-summary'), touchWanted: () => touch.wanted(),
 });
 state.controls = () => controls.snapshot();
 if (online) {
@@ -359,7 +377,7 @@ if (options.audio) {
 // The first user gesture starts audio (the browsers' autoplay policy). Later
 // gestures resume a context the browser suspended.
 const gesture = () => audio?.unlock();
-for (const type of ['pointerdown', 'keydown', 'touchend'])
+for (const type of ['pointerdown', 'pointerup', 'keydown', 'touchend'])
   window.addEventListener(type, gesture, { capture: true });
 
 function onWorker(msg: FromWorker): void {
@@ -421,8 +439,15 @@ function onWorker(msg: FromWorker): void {
       state.firstFrameMs = performance.now() - state.startedAt;
       state.firstFrameField = msg.fields;
       progressEl.hidden = true;
-      setStatus('Running. Enter = START, X = A, Z = B, arrows = D-pad; or a gamepad. F = fullscreen, M = sound, P = pause, ' +
-                'F2 = save state, F4 = back to it.');
+      if (touch.wanted()) {
+        // A phone or a tablet: the game takes the screen, with the controller over it.
+        setImmersive(true);
+        setStatus('Running. The on-screen controls are over the game; the Menu tab next to Start brings this page back, ' +
+                  'and a tap on the game returns to it.');
+      } else {
+        setStatus('Running. Enter = START, X = A, Z = B, arrows = D-pad; or a gamepad. F = fullscreen, M = sound, P = pause, ' +
+                  'F2 = save state, F4 = back to it.');
+      }
       showPhases();
       updateHint();
       break;
@@ -603,6 +628,7 @@ function startEngine(disc: DiscSource): void {
     window.addEventListener('pagehide', () => send({ type: 'net-quit' }));
   }
   input.poll();
+  syncWake();
   new ResizeObserver(() => {
     const w = Math.round(canvas.clientWidth * dpr), h = Math.round(canvas.clientHeight * dpr);
     if (w > 0 && h > 0) send({ type: 'resize', width: w, height: h });
@@ -924,26 +950,81 @@ function applyPause(): void {
   state.paused = paused;
   send({ type: 'pause', paused });
   audio?.setPaused(paused);
+  syncWake();
   pauseBtn.textContent = userPaused ? 'Resume' : 'Pause';
   if (worker && !state.error && state.firstFrameMs !== undefined)
     setStatus(paused ? (userPaused ? 'Paused. P or the Resume button continues.' : 'Paused (tab hidden).') : 'Running.');
 }
 document.addEventListener('visibilitychange', applyPause);
+document.addEventListener('visibilitychange', syncWake);  // (a download runs before there is a game to pause)
 pauseBtn.addEventListener('click', () => {
   userPaused = !userPaused;
   applyPause();
 });
 
+// The game over the whole screen. With a keyboard or a controller: the browser's fullscreen, as before.
+// On a touch screen, and where a page cannot go fullscreen at all (iPhones), the page's own full-screen
+// view (body.immersive, touch.css): the picture as large as fits, and on a touch screen the on-screen
+// controller over it (touch.ts). It needs no user gesture, so the game takes the screen when it starts.
+let immersive = false;
+function covering(): boolean {
+  return immersive || document.fullscreenElement === stage;
+}
+function syncCover(): void {
+  state.immersive = immersive;
+  touch.setCovering(covering());
+  fullscreenBtn.textContent = covering() ? 'Exit fullscreen' : 'Fullscreen';
+}
+function setImmersive(on: boolean): void {
+  if (on === immersive) return;
+  immersive = on;
+  document.body.classList.toggle('immersive', on);
+  syncCover();
+}
 function toggleFullscreen(): void {
-  if (document.fullscreenElement) void document.exitFullscreen();
-  else void stage.requestFullscreen?.({ navigationUI: 'hide' }).catch((e: unknown) => log(`fullscreen: ${e}`, true));
+  if (immersive) setImmersive(false);
+  else if (document.fullscreenElement) void document.exitFullscreen();
+  else if (touch.wanted() || typeof stage.requestFullscreen !== 'function') setImmersive(true);
+  else void stage.requestFullscreen({ navigationUI: 'hide' }).catch((e: unknown) => log(`fullscreen: ${e}`, true));
 }
 fullscreenBtn.addEventListener('click', toggleFullscreen);
 canvas.addEventListener('dblclick', toggleFullscreen);
+$<HTMLButtonElement>('immersive-exit').addEventListener('click', () => setImmersive(false));
+// A tap on the running game (a finger, not a mouse) goes back to the full-screen view.
+canvas.addEventListener('pointerup', (e) => {
+  if (e.pointerType === 'touch' && worker && !state.error && !covering() && touch.wanted()) setImmersive(true);
+});
 document.addEventListener('fullscreenchange', () => {
-  fullscreenBtn.textContent = document.fullscreenElement ? 'Exit fullscreen' : 'Fullscreen';
+  syncCover();
   canvas.focus();
 });
+
+// The screen stays on while the game runs: a controller's buttons (and watching the game play itself) are
+// not activity to the device, which would dim and lock mid-game. Also during the one-time download of the
+// game data: a phone that locks stops it. The browser drops the lock when the page is hidden; applyPause
+// asks again when it shows (a hidden page is a paused game).
+type WakeLock = { released: boolean; release(): Promise<void> };
+let wakeLock: WakeLock | null = null, wakeBusy = false;
+let downloading = false;
+function syncWake(): void {
+  const want = !document.hidden && (downloading || (!!worker && !state.paused && !state.error));
+  if (!want) {
+    if (wakeLock && !wakeLock.released) void wakeLock.release().catch(() => {});
+    wakeLock = null;
+    return;
+  }
+  if ((wakeLock && !wakeLock.released) || wakeBusy) return;
+  const api = (navigator as unknown as { wakeLock?: { request(type: 'screen'): Promise<WakeLock> } }).wakeLock;
+  if (!api) return;
+  wakeBusy = true;
+  api.request('screen').then((lock) => {
+    wakeBusy = false;
+    wakeLock = lock;
+    syncWake();  // paused or hidden meanwhile: let it go
+  }, () => {
+    wakeBusy = false;  // refused (a power-saving mode): the next pause or return to the page asks again
+  });
+}
 
 soundBtn.addEventListener('click', () => {
   if (!audio) return;
@@ -957,6 +1038,10 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
     if (e.code === 'F2') states.save();
     else void states.load();
+    return;
+  }
+  if (e.code === 'Escape' && immersive) {  // the page's own full-screen view (the browser's leaves by itself)
+    setImmersive(false);
     return;
   }
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLButtonElement) return;
@@ -1009,6 +1094,7 @@ function tick(now: number): void {
     refreshHz = 1000 / tickDt;
   }
   lastTickAt = now;
+  touch.frame();
   input.poll();
   if (!startBox.hidden && !input.capture && input.manager.confirmPressed()) playBtn.click();  // "press A to play" with a controller
   if (vsync) {
@@ -1110,6 +1196,8 @@ async function keepDisc(offer: DiscOffer, streamed: DiscSource): Promise<DiscSou
   progressEl.hidden = false;
   progressEl.removeAttribute('value');
   setStatus('Getting ready to download the game data...');
+  downloading = true;
+  syncWake();
   try {
     const r = await downloadDisc(offer, (p) => {
       state.download = { state: p.phase, done: p.done, total: p.total, bytesPerS: p.bytesPerS };
@@ -1151,6 +1239,9 @@ async function keepDisc(offer: DiscOffer, streamed: DiscSource): Promise<DiscSou
       }, { once: true });
     }
     return null;
+  } finally {
+    downloading = false;
+    syncWake();
   }
 }
 

@@ -17,7 +17,9 @@
 //     lists its four ports whether or not a controller sits in them, and
 //     Firefox lists every pad it sees;
 //   - the keyboard drives ControlsConfig.keyboardPort, merged with that
-//     port's pad.
+//     port's pad;
+//   - the on-screen touch controls (touch.ts), while they are shown, drive
+//     player 1 (online: this page's player), merged the same way.
 
 import { PAD, detectSource, mapGamepad, snapshot, type GamepadLike, type GamepadMapping, type PadPart, type Snapshot } from './gamepad.js';
 import { friendlyName, deviceKey, profileFor, type PadInfo } from './gamepad-profiles.js';
@@ -88,6 +90,8 @@ export class PadManager {
   capture = false;
   /** Online (E5): only this page's player, port 0 of the page, reaches the game. */
   online = false;
+  /** The on-screen touch controls' pad while they are shown (touch.ts), else null. They play player 1. */
+  touch: PadPart | null = null;
   onEvent: (e: DeviceEvent) => void = () => {};
   devices: Device[] = [];
 
@@ -211,6 +215,7 @@ export class PadManager {
 
   private ports(): Pad[] {
     const kb = this.capture ? EMPTY : keysToPad(this.keys, this.config.keys);
+    const touch = this.capture || !this.touch ? EMPTY : this.touch;
     const toPad = (connected: boolean, part: PadPart): Pad => connected
       ? { connected, buttons: part.buttons & 0x1F7F, stickX: part.stickX, stickY: part.stickY, cX: part.cX, cY: part.cY,
           trigL: part.trigL, trigR: part.trigR }
@@ -219,7 +224,7 @@ export class PadManager {
     if (this.online) {
       // E5: this page plays one player; the engine puts port 0 of the page on its player's port.
       const d = this.localDevice();
-      let part = this.config.keyboardPort >= 0 ? kb : EMPTY;
+      let part = mergeParts(this.config.keyboardPort >= 0 ? kb : EMPTY, touch);
       if (d && !this.capture) part = mergeParts(part, d.part);
       out.push(toPad(true, part));
       for (let p = 1; p < PORTS; ++p) out.push(toPad(false, EMPTY));
@@ -227,6 +232,7 @@ export class PadManager {
     }
     for (let p = 0; p < PORTS; ++p) {
       let part = this.config.keyboardPort === p ? kb : EMPTY;
+      if (p === 0) part = mergeParts(part, touch);
       const d = this.deviceAt(p);
       if (d && !this.capture) part = mergeParts(part, d.part);
       // Port 1 is always plugged in (the keyboard works before any pad is touched);

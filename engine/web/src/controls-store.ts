@@ -1,6 +1,7 @@
 // What the Controls panel keeps per browser (Q3): each controller model's
 // mapping and settings, which controller drives which port, which port the
-// keyboard drives, the keyboard keys, and the vibration switch. One JSON value
+// keyboard drives, the keyboard keys, the vibration switch, and the on-screen
+// touch controls' settings (touch.ts). One JSON value
 // in localStorage (`mvp.controls.v2`), read field by field: anything missing or
 // malformed falls back to the default for that field, and a browser without
 // storage (private mode) just keeps the choices until the page closes.
@@ -20,6 +21,15 @@ export type PortAssign =
   | { mode: 'none' }                                     // no controller (the keyboard may still)
   | { mode: 'device'; key: string; nth: number; name?: string };  // the nth connected pad of this model
 
+// The on-screen controls (touch.ts). `auto`: on a phone or tablet (a touch screen is the main
+// pointer, or the screen was just touched), while no controller plays this page's game.
+export type TouchMode = 'auto' | 'on' | 'off';
+export interface TouchConfig {
+  mode: TouchMode;
+  opacity: number;  // how solid the controls are drawn, TOUCH_OPACITY_MIN..1
+}
+export const TOUCH_OPACITY_MIN = 0.15;
+
 export interface ControlsConfig {
   version: 2;
   devices: Record<string, GamepadMapping>;  // by deviceKey(); '*' = the E2c mapping, for any pad without its own
@@ -27,6 +37,7 @@ export interface ControlsConfig {
   keyboardPort: number;                     // the port the keyboard drives, -1 for none
   keys: KeyMap;
   rumble: boolean;
+  touch: TouchConfig;
 }
 
 export const CONFIG_KEY = 'mvp.controls.v2';
@@ -35,7 +46,16 @@ const MAX_DEVICES = 24;
 export function defaultConfig(): ControlsConfig {
   return {
     version: 2, devices: {}, ports: Array.from({ length: PORTS }, (): PortAssign => ({ mode: 'auto' })),
-    keyboardPort: 0, keys: defaultKeyMap(), rumble: true,
+    keyboardPort: 0, keys: defaultKeyMap(), rumble: true, touch: { mode: 'auto', opacity: 0.55 },
+  };
+}
+
+function parseTouch(v: unknown, fallback: TouchConfig): TouchConfig {
+  const o = (v ?? {}) as Record<string, unknown>;
+  if (!o || typeof o !== 'object') return fallback;
+  return {
+    mode: o.mode === 'on' || o.mode === 'off' || o.mode === 'auto' ? o.mode : fallback.mode,
+    opacity: typeof o.opacity === 'number' && o.opacity >= TOUCH_OPACITY_MIN && o.opacity <= 1 ? o.opacity : fallback.opacity,
   };
 }
 
@@ -79,6 +99,7 @@ export function parseConfig(text: string | null, legacy: string | null = null): 
     c.keyboardPort = o.keyboardPort as number;
   c.keys = parseKeyMap(o.keys);
   if (typeof o.rumble === 'boolean') c.rumble = o.rumble;
+  c.touch = parseTouch(o.touch, c.touch);
   return c;
 }
 
